@@ -10,7 +10,8 @@
     name: "{{ app_image }}"
     tag: "{{ app_tag }}"
     source: pull
-    platform: "{{ app_platform }}"
+    pull:
+      platform: "{{ app_platform }}"
     state: present
 
 - name: Run application container
