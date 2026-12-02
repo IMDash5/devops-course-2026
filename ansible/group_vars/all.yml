@@ -1,0 +1,9 @@
+---
+app_image: "ghcr.io/imdash5/devops-ci-app"
+app_tag: "21f8c12c65589c4a8c2bf48dfd9912a8b8bb4f60"
+app_container_name: "devops-ci-app"
+app_host_port: 5000
+app_internal_port: 5000
+# VM — Ubuntu arm64, а CI из ПР10 публикует образ только для linux/amd64:
+# контейнер запускается через эмуляцию qemu (пакет qemu-user-binfmt, роль base).
+app_platform: "linux/amd64"
