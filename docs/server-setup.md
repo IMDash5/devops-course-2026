@@ -324,3 +324,47 @@ curl --cacert ~/devops.crt -I https://devops.local/          # статичес�
 Порт приложения на `0.0.0.0` не публикуется: правила DNAT, которые Docker добавляет в iptables, обрабатываются раньше правил UFW, и такой порт доступен из сети при отсутствии разрешающего правила UFW. Ответ `502 Bad Gateway` на `/app/` означает, что Nginx не может подключиться к `127.0.0.1:5000`: проверить `docker compose ps` и `/var/log/nginx/devops-site.error.log`.
 
 Снимок состояния: `05-docker-compose` — после запуска проекта (задание 2 ПР № 7).
+
+## 10. Ansible
+
+Начиная с ПР № 11 конфигурация VM описывается декларативно и применяется Ansible; ручные шаги разделов 4–9 служат описанием требуемого конечного состояния.
+
+| Параметр | Значение |
+|---|---|
+| Расположение проекта | `ansible/` в этом репозитории (запуск только из каталога `ansible/`, там лежит `ansible.cfg`) |
+| Управляющий узел | хост macOS, Ansible (ansible-core 2.22), коллекции из `ansible/requirements.yml` |
+| Управляемый узел | VM `devops-vm1`, Ubuntu Server arm64, Host-only адрес `192.168.56.2`, SSH на порту 22 |
+| Inventory bootstrap | `inventory/bootstrap.ini` — пользователь `student`, первичный запуск, sudo с вводом пароля (`--ask-become-pass`) |
+| Inventory prod | `inventory/prod.ini` (по умолчанию из `ansible.cfg`) — пользователь `devops`, ключ `~/.ssh/devops_vm`, sudo NOPASSWD, без интерактивного ввода |
+| Образ | `ghcr.io/imdash5/devops-ci-app` (публичный пакет GHCR, сборка ПР № 10, платформа `linux/amd64` — запуск через qemu-user-binfmt) |
+| Версия (тег) | полный SHA `21f8c12c65589c4a8c2bf48dfd9912a8b8bb4f60`, переменная `app_tag` в `group_vars/all.yml`; `latest` не используется |
+| Порт контейнера | `127.0.0.1:5000 → 5000/tcp` (только loopback, наружу — через Nginx на 80) |
+| Health endpoint | `GET /health` → `{"status":"ok"}`; снаружи `http://192.168.56.2/health` |
+
+Роли (`site.yml`, порядок важен):
+
+| Роль | Ответственность |
+|---|---|
+| `base` | проверка ОС/архитектуры, базовые пакеты (`python3-debian`, `python3-requests`, `qemu-user-binfmt`), официальный репозиторий Docker (deb822), Docker Engine, служба docker |
+| `ssh` | пользователь `devops`, SSH-ключ, `/etc/sudoers.d/devops` (NOPASSWD, `visudo -cf`), `/etc/ssh/sshd_config.d/00-ansible-hardening.conf` (`sshd -t`), UFW: 22 и 80 |
+| `nginx` | пакет Nginx, reverse proxy `devops-ci-app` (шаблон), отключение `default`, handlers `nginx -t` → reload |
+| `app` | группа docker для `devops`, pull образа по SHA, контейнер `devops-ci-app` (`unless-stopped`), ожидание `/health` |
+
+Команды **[HOST]** (из каталога `ansible/`):
+```bash
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook site.yml --syntax-check
+
+# первичный запуск на чистой VM (ключ заранее: ssh-copy-id -i ~/.ssh/devops_vm.pub student@192.168.56.2)
+ansible-playbook -i inventory/bootstrap.ini site.yml --ask-become-pass
+
+# повторные запуски и деплой новой версии (меняется только app_tag) — по ключу, без пароля
+ansible-playbook site.yml                  # без drift: changed=0
+
+# read-only аудит, ничего не меняет (changed=0), падает при остановленном контейнере
+ansible-playbook verify.yml
+```
+
+`ansible.cfg` содержит `force_handlers = True`: уведомлённые handlers (restart ssh, reload nginx) выполняются даже при отказе более поздней задачи. Пароли и закрытый ключ в репозиторий не помещаются.
+
+Снимки состояния: `08-after-pr10` — состояние до ПР № 11; работа выполнена на VM, восстановленной из `01-clean-install`, итог — `09-ansible`.
